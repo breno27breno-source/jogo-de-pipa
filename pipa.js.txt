@@ -1,0 +1,143 @@
+const canvas = document.getElementById('jogo');
+const ctx = canvas.getContext('2d');
+
+const reelPlayer = { x: canvas.width/2 - 120, y: canvas.height };
+const reelBot = { x: canvas.width/2 + 120, y: canvas.height };
+
+let player = { x: 250, y: 200, speed: 2.2, color: '#e53935', pull: 1.0 };
+let bot = { x: 550, y: 220, speed: 1.6, color: '#2e7d32', pull: 1.0 };
+
+let keys = {};
+let wind = { x: 0, y: 0 };
+let lastWindChange = 0;
+
+document.addEventListener('keydown', e => { keys[e.key] = true; });
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+document.getElementById('resetBtn').addEventListener('click', resetGame);
+
+function resetGame() {
+  player.x = 250; player.y = 200; player.pull = 1.0;
+  bot.x = 550; bot.y = 220; bot.pull = 1.0;
+  lastWindChange = performance.now();
+}
+
+function updateWind(t) {
+  if (t - lastWindChange > 1500) {
+    wind.x = (Math.random() - 0.5) * 0.8;
+    wind.y = (Math.random() - 0.5) * 0.2;
+    lastWindChange = t;
+  }
+}
+
+function segmentIntersect(p1, p2, p3, p4) {
+  const orient = (a,b,c) => (b.x - a.x)*(c.y - a.y) - (b.y - a.y)*(c.x - a.x);
+  const o1 = orient(p1,p2,p3);
+  const o2 = orient(p1,p2,p4);
+  const o3 = orient(p3,p4,p1);
+  const o4 = orient(p3,p4,p2);
+  return (o1*o2 < 0) && (o3*o4 < 0);
+}
+
+let lastTime = performance.now();
+function loop(t){
+  const dt = (t - lastTime) / 16.666;
+  lastTime = t;
+
+  updateWind(t);
+
+  let moveX = 0, moveY = 0;
+  if (keys['ArrowLeft']) moveX -= 1;
+  if (keys['ArrowRight']) moveX += 1;
+  if (keys['ArrowUp']) moveY -= 1;
+  if (keys['ArrowDown']) moveY += 1;
+  const pulling = keys[' '] ? 1.5 : 1.0;
+  player.x += (moveX * player.speed * pulling + wind.x) * dt;
+  player.y += (moveY * player.speed * pulling + wind.y) * dt;
+
+  player.x = Math.max(20, Math.min(canvas.width-20, player.x));
+  player.y = Math.max(20, Math.min(canvas.height-50, player.y));
+
+  const angToPlayer = Math.atan2(player.y - bot.y, player.x - bot.x);
+  const wander = (Math.random()-0.5) * 0.9;
+  bot.x += (Math.cos(angToPlayer)*0.6 + wander*0.4 + wind.x*0.4) * bot.speed * dt;
+  bot.y += (Math.sin(angToPlayer)*0.6 + (Math.random()-0.5)*0.4 + wind.y*0.2) * bot.speed * dt;
+  bot.x = Math.max(20, Math.min(canvas.width-20, bot.x));
+  bot.y = Math.max(20, Math.min(canvas.height-50, bot.y));
+
+  bot.pull = 1.0 + (Math.random() < 0.007 ? 0.6 : 0);
+
+  const p1 = { x: reelPlayer.x, y: reelPlayer.y };
+  const p2 = { x: player.x, y: player.y };
+  const p3 = { x: reelBot.x, y: reelBot.y };
+  const p4 = { x: bot.x, y: bot.y };
+
+  if (segmentIntersect(p1,p2,p3,p4)) {
+    const loser = player.pull < bot.pull ? 'Você' : 'Bot';
+    const winner = player.pull < bot.pull ? 'Bot' : 'Você';
+    showMessage(`${winner} cortou a linha! (${loser} perdeu)`);
+    setTimeout(resetGame, 900);
+  }
+
+  draw();
+  requestAnimationFrame(loop);
+}
+
+let messageTimer = 0;
+let messageText = '';
+function showMessage(text) {
+  messageText = text;
+  setTimeout(()=>{ messageText=''; }, 1800);
+}
+
+function draw() {
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = '#7cfc7c22';
+  ctx.fillRect(0, canvas.height-40, canvas.width, 40);
+  ctx.fillStyle = '#2f2f2f';
+  ctx.beginPath(); ctx.arc(reelPlayer.x, reelPlayer.y, 6, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(reelBot.x, reelBot.y, 6, 0, Math.PI*2); ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(reelPlayer.x, reelPlayer.y);
+  ctx.lineTo(player.x, player.y);
+  ctx.strokeStyle = '#000'; ctx.lineWidth = 1.6; ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(reelBot.x, reelBot.y);
+  ctx.lineTo(bot.x, bot.y);
+  ctx.strokeStyle = '#333'; ctx.lineWidth = 1.6; ctx.stroke();
+
+  function drawKite(k) {
+    ctx.beginPath();
+    ctx.moveTo(k.x, k.y);
+    ctx.lineTo(k.x - 14, k.y + 24);
+    ctx.lineTo(k.x + 14, k.y + 24);
+    ctx.closePath();
+    ctx.fillStyle = k.color;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(k.x, k.y + 24);
+    ctx.lineTo(k.x, k.y + 48);
+    ctx.strokeStyle = '#222';
+    ctx.stroke();
+  }
+
+  drawKite(player);
+  drawKite(bot);
+
+  ctx.fillStyle = '#000';
+  ctx.font = '14px Arial';
+  ctx.fillText('Vento: ' + wind.x.toFixed(2) + ', ' + wind.y.toFixed(2), 10, 20);
+  ctx.fillText('Pressione Espaço para puxão rápido', 10, 40);
+
+  if (messageText) {
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(canvas.width/2 - 170, 70, 340, 34);
+    ctx.fillStyle = '#fff';
+    ctx.font = '16px Arial';
+    ctx.fillText(messageText, canvas.width/2 - 160, 94);
+  }
+}
+
+requestAnimationFrame(loop);
